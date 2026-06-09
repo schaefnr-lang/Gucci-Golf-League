@@ -1,0 +1,188 @@
+'use client'
+
+import { useMemo, useState } from 'react'
+
+type Player = { name: string; handicap18: number }
+type Team = { id: number; name: string; players: Player[] }
+type Hole = { hole: number; par: number; handicap: number }
+type Scores = Record<string, Record<number, number | ''>>
+
+const teams: Team[] = [
+  { id: 1, name: 'Magella / Schaefer', players: [{ name: 'Cody Magella', handicap18: 6.0 }, { name: 'Nate Schaefer', handicap18: 21.5 }] },
+  { id: 2, name: 'West / Faulconer', players: [{ name: 'Eric West', handicap18: 22.4 }, { name: 'Tyler Faulconer', handicap18: 36.0 }] },
+  { id: 3, name: 'Socol / Savage', players: [{ name: 'Jason Socol', handicap18: 30.6 }, { name: 'Jake Savage', handicap18: 18.8 }] },
+  { id: 4, name: 'Parker / Oliver', players: [{ name: 'Chaz Parker', handicap18: 26.1 }, { name: 'Alex Oliver', handicap18: 9.7 }] },
+  { id: 5, name: 'Atha / Klocke', players: [{ name: 'Drew Atha', handicap18: 12.4 }, { name: 'Dan Klocke', handicap18: 17.9 }] },
+  { id: 6, name: 'Davis / Warman', players: [{ name: 'Anthony Davis', handicap18: 21.5 }, { name: 'Joe Warman', handicap18: 14.2 }] }
+]
+
+// Miami Whitewater scorecard values can be edited later if needed.
+const front9: Hole[] = [
+  { hole: 1, par: 4, handicap: 7 }, { hole: 2, par: 4, handicap: 3 }, { hole: 3, par: 3, handicap: 17 },
+  { hole: 4, par: 5, handicap: 1 }, { hole: 5, par: 4, handicap: 11 }, { hole: 6, par: 4, handicap: 5 },
+  { hole: 7, par: 3, handicap: 15 }, { hole: 8, par: 5, handicap: 9 }, { hole: 9, par: 4, handicap: 13 }
+]
+const back9: Hole[] = [
+  { hole: 10, par: 4, handicap: 8 }, { hole: 11, par: 4, handicap: 4 }, { hole: 12, par: 3, handicap: 18 },
+  { hole: 13, par: 5, handicap: 2 }, { hole: 14, par: 4, handicap: 12 }, { hole: 15, par: 4, handicap: 6 },
+  { hole: 16, par: 3, handicap: 16 }, { hole: 17, par: 5, handicap: 10 }, { hole: 18, par: 4, handicap: 14 }
+]
+
+const schedule = [
+  [[6, 5], [1, 2], [3, 4]],
+  [[1, 3], [2, 5], [4, 6]],
+  [[1, 4], [2, 6], [3, 5]],
+  [[1, 5], [2, 4], [3, 6]],
+  [[1, 6], [2, 3], [4, 5]]
+]
+
+function nineHoleHandicap(player: Player) {
+  return Math.round((player.handicap18 / 2) * 10) / 10
+}
+
+function sortAB(team: Team) {
+  return [...team.players].sort((a, b) => a.handicap18 - b.handicap18)
+}
+
+function gross(scores: Scores, player: string, holes: Hole[]) {
+  return holes.reduce((sum, h) => sum + (Number(scores[player]?.[h.hole]) || 0), 0)
+}
+
+function entered(scores: Scores, player: string, holes: Hole[]) {
+  return holes.every(h => scores[player]?.[h.hole] !== '' && scores[player]?.[h.hole] !== undefined)
+}
+
+function netScore(scores: Scores, player: Player, holes: Hole[]) {
+  return gross(scores, player.name, holes) - nineHoleHandicap(player)
+}
+
+function matchupWinner(a: Player, b: Player, scores: Scores, holes: Hole[]) {
+  if (!entered(scores, a.name, holes) || !entered(scores, b.name, holes)) return 'Pending'
+  const aNet = netScore(scores, a, holes)
+  const bNet = netScore(scores, b, holes)
+  if (aNet < bNet) return a.name
+  if (bNet < aNet) return b.name
+  const hardestFirst = [...holes].sort((x, y) => x.handicap - y.handicap)
+  for (const hole of hardestFirst) {
+    const aHoleNet = Number(scores[a.name]?.[hole.hole]) - nineHoleHandicap(a) / 9
+    const bHoleNet = Number(scores[b.name]?.[hole.hole]) - nineHoleHandicap(b) / 9
+    if (aHoleNet < bHoleNet) return `${a.name} by hardest-hole tie breaker`
+    if (bHoleNet < aHoleNet) return `${b.name} by hardest-hole tie breaker`
+  }
+  return 'Split point'
+}
+
+export default function Home() {
+  const [week, setWeek] = useState(1)
+  const [scores, setScores] = useState<Scores>({})
+  const holes = week % 2 === 1 ? front9 : back9
+  const side = week % 2 === 1 ? 'Front 9' : 'Back 9'
+  const weekMatchups = schedule[(week - 1) % schedule.length]
+
+  const standings = useMemo(() => {
+    return teams.map(t => ({ team: t.name, points: 0, played: 0 })).sort((a, b) => b.points - a.points)
+  }, [])
+
+  const updateScore = (player: string, hole: number, value: string) => {
+    const num = value === '' ? '' : Math.max(1, Math.min(15, Number(value)))
+    setScores(prev => ({ ...prev, [player]: { ...(prev[player] || {}), [hole]: num } }))
+  }
+
+  return (
+    <main className="container">
+      <section className="hero">
+        <div>
+          <p className="eyebrow">Tuesday Night League</p>
+          <h1>Miami Whitewater Golf League</h1>
+          <p className="sub">Hole-by-hole scoring, A/B matchups, 9-hole handicaps, standings, and weekly schedule.</p>
+        </div>
+        <div className="weekCard">
+          <label>Week</label>
+          <select value={week} onChange={e => setWeek(Number(e.target.value))}>
+            {Array.from({ length: 18 }, (_, i) => <option key={i + 1} value={i + 1}>Week {i + 1}</option>)}
+          </select>
+          <strong>{side}</strong>
+        </div>
+      </section>
+
+      <section className="grid two">
+        <div className="card">
+          <h2>Standings</h2>
+          <p className="muted">Points will update once scoring persistence is added.</p>
+          <div className="table">
+            <div className="row header"><span>Team</span><span>Pts</span></div>
+            {standings.map(s => <div className="row" key={s.team}><span>{s.team}</span><strong>{s.points}</strong></div>)}
+          </div>
+        </div>
+
+        <div className="card">
+          <h2>This Week's Matchups</h2>
+          {weekMatchups.map(([aId, bId]) => {
+            const a = teams.find(t => t.id === aId)!
+            const b = teams.find(t => t.id === bId)!
+            const aPlayers = sortAB(a)
+            const bPlayers = sortAB(b)
+            return (
+              <div className="match" key={`${aId}-${bId}`}>
+                <h3>{a.name} vs {b.name}</h3>
+                <p><b>A:</b> {aPlayers[0].name} vs {bPlayers[0].name}</p>
+                <p><b>B:</b> {aPlayers[1].name} vs {bPlayers[1].name}</p>
+              </div>
+            )
+          })}
+        </div>
+      </section>
+
+      <section className="card">
+        <h2>Score Entry — {side}</h2>
+        <p className="muted">Enter gross scores for each hole. Par and hole handicap are shown for scoring and tie breakers.</p>
+        <div className="scoreWrap">
+          <table className="scoreTable">
+            <thead>
+              <tr>
+                <th>Player</th>
+                <th>9H HCP</th>
+                {holes.map(h => <th key={h.hole}>Hole {h.hole}<small>Par {h.par} · HCP {h.handicap}</small></th>)}
+                <th>Gross</th>
+                <th>Net</th>
+              </tr>
+            </thead>
+            <tbody>
+              {teams.flatMap(t => t.players).map(p => (
+                <tr key={p.name}>
+                  <td>{p.name}</td>
+                  <td>{nineHoleHandicap(p)}</td>
+                  {holes.map(h => (
+                    <td key={h.hole}><input inputMode="numeric" value={scores[p.name]?.[h.hole] ?? ''} onChange={e => updateScore(p.name, h.hole, e.target.value)} /></td>
+                  ))}
+                  <td>{gross(scores, p.name, holes) || '-'}</td>
+                  <td>{entered(scores, p.name, holes) ? netScore(scores, p, holes).toFixed(1) : '-'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section className="card">
+        <h2>Projected Results</h2>
+        {weekMatchups.map(([aId, bId]) => {
+          const a = teams.find(t => t.id === aId)!
+          const b = teams.find(t => t.id === bId)!
+          const ap = sortAB(a), bp = sortAB(b)
+          const aTeamNet = ap.reduce((s, p) => s + (entered(scores, p.name, holes) ? netScore(scores, p, holes) : 0), 0)
+          const bTeamNet = bp.reduce((s, p) => s + (entered(scores, p.name, holes) ? netScore(scores, p, holes) : 0), 0)
+          const teamsDone = [...ap, ...bp].every(p => entered(scores, p.name, holes))
+          return (
+            <div className="result" key={`r-${aId}-${bId}`}>
+              <h3>{a.name} vs {b.name}</h3>
+              <p>A match: {matchupWinner(ap[0], bp[0], scores, holes)}</p>
+              <p>B match: {matchupWinner(ap[1], bp[1], scores, holes)}</p>
+              <p>Team match: {teamsDone ? (aTeamNet < bTeamNet ? a.name : bTeamNet < aTeamNet ? b.name : 'Tie / tie breaker needed') : 'Pending'}</p>
+            </div>
+          )
+        })}
+      </section>
+    </main>
+  )
+}
